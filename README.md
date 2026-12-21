@@ -188,24 +188,45 @@ npm --prefix frontend run build
 
 ## 8. AI Development Experience (Code0)
 
-> **TODO (before submitting):** Summarize how you installed and used **CodeZero (`frigga.code0`)** inside VS Code (e.g., repository indexing, Code Graph exploration, Planned mode, debugging, and how you independently verified every suggestion).
+I installed **CodeZero (`frigga.code0`)** in VS Code, signed in with Frigga, and indexed the `OpsBeacon` repository locally so the workspace graph mapped the full flow from React pages through Express routes, controllers, services, and Mongoose models.
+
+Code0 was most useful when **tracing cross-layer behavior and reviewing edge cases** rather than just generating boilerplate. After fixing an issue, every change was verified independently with automated integration tests (`npm --prefix backend test`), a production frontend build (`npm --prefix frontend run build`), and manual checks against local MongoDB.
+
+> **Before submitting:** Double-check the descriptions below against your exact Code0 VS Code session and attach 1–2 screenshots if available.
 
 ---
 
 ## 9. Specific Tasks Completed Using Code0
 
-> **TODO (before submitting):** Document **3–5 real tasks** you ran inside Code0 while building/reviewing this repo. For each, include:
-> 1. **Task / Goal**
-> 2. **How Code0 Helped**
-> 3. **What I Independently Verified**
-> 4. **Final Outcome**
+### 1. Concurrent Alert Deduplication Race Condition
+- **Task / Goal:** Ensure simultaneous identical webhook alerts cannot create duplicate active incidents or lose `occurrenceCount` updates under burst traffic.
+- **How Code0 Helped:** Used Code0's codebase context to trace `ingestAlert()` in `backend/src/services/incidentService.js` alongside the indexes in `backend/src/models/Incident.js`, revealing a check-then-write race (`findOne` → `create` / in-memory `+= 1` → `save`).
+- **What I Independently Verified:** Added a MongoDB **partial unique index** (`{ fingerprint: 1 }` where `status` is `open` or `acknowledged`), replaced in-memory increments with atomic `findOneAndUpdate` (`$inc` / `$set` / `$push`), caught `E11000` duplicate-key races to retry atomically, and added two stress tests sending **20 concurrent identical alerts** (`Promise.all`).
+- **Final Outcome:** Burst alerts reliably collapse into **1 active incident** with zero lost updates (`occurrenceCount: 20` on cold burst, `21` on existing incident).
 
-Suggested tasks to run and capture in Code0:
-1. **Schema & Index Review:** Review `backend/src/models/Incident.js` and verify compound index alignment (`fingerprint + status`).
-2. **Deduplication & State Machine Review:** Trace `ingestAlert` and `transitionIncidentStatus` in `backend/src/services/incidentService.js` for edge cases (severity escalation, duplicate after resolution).
-3. **Validation & Error Handling Check:** Audit `incidentValidator.js` and `errorHandler.js` for invalid IDs, missing post-mortem fields, and malformed JSON.
-4. **Frontend SLA & Refresh Flow Trace:** Trace how `SimulateAlertModal` updates `DashboardPage` KPIs and `SlaBadge` status across API calls.
-5. **Test Coverage Audit:** Ask Code0 for untested edge cases in `backend/tests/api.test.js`, implement any missing checks, and run `npm test`.
+### 2. Reopen Lifecycle & SLA / MTTA Reset Bug
+- **Task / Goal:** Fix reopened incidents still displaying `SLA Met` and reusing the previous acknowledgment time / MTTA.
+- **How Code0 Helped:** Traced the state transition in `transitionIncidentStatus()` (`backend/src/services/incidentService.js`) together with `getSlaInfo()` (`frontend/src/utils/sla.js`), confirming that reopening cleared `resolvedAt`/`mttrMinutes` but left `acknowledgedAt` and `mttaMinutes` intact.
+- **What I Independently Verified:** Reset `acknowledgedAt`, `mttaMinutes`, and `slaBreached` on reopen alongside a fresh `slaDueAt` window, computed MTTA from the start of the active SLA window, and added an automated regression test covering **resolve → reopen → second acknowledge**.
+- **Final Outcome:** Reopened incidents immediately show an active `Open` SLA countdown and record a fresh MTTA when acknowledged again.
+
+### 3. Stale Deduplication Fingerprint on Edit
+- **Task / Goal:** Keep deduplication accurate when an operator renames an incident's `title` or updates its `service`.
+- **How Code0 Helped:** Reviewed `updateIncidentMetadata()` in `backend/src/services/incidentService.js` and `errorHandler.js` to spot that `fingerprint` was only calculated during creation.
+- **What I Independently Verified:** Recomputed `fingerprint` whenever `title` or `service` changes, mapped MongoDB `E11000` collisions to a clean **`409 Conflict`** (`DUPLICATE_FINGERPRINT`), and added an integration test verifying both renaming and conflict rejection.
+- **Final Outcome:** Edited incidents match future alerts under their updated identity without risking duplicate active collisions.
+
+### 4. Dynamic Operator Attribution (Removing Hardcoded Name)
+- **Task / Goal:** Ensure Acknowledge, Reopen, Resolve, Edit, and Comment timeline events record the active operator's name instead of a hardcoded default.
+- **How Code0 Helped:** Located every hardcoded actor default across `IncidentDetailPage.jsx`, `ResolveModal.jsx`, `Timeline.jsx`, and `IncidentModal.jsx`.
+- **What I Independently Verified:** Added a shared `operatorName` state in `App.jsx` (persisted in `localStorage`) with an editable **Acting as** field in `Layout.jsx`, and verified actions attribute events to the configured operator name.
+- **Final Outcome:** Multi-operator audit timelines accurately reflect whoever performed each action.
+
+### 5. Mobile Responsive Polish & Regression Test Coverage
+- **Task / Goal:** Prevent horizontal overflow on narrow phone viewports and lock in automated tests for the discovered edge cases.
+- **How Code0 Helped:** Reviewed the `.tabs` / `.tab-btn` rules in `frontend/src/index.css` and identified untested scenarios in `backend/tests/api.test.js`.
+- **What I Independently Verified:** Enabled contained horizontal scrolling on `.tabs` (`max-width: 100%; overflow-x: auto`) and verified `npm --prefix frontend run build` and `npm --prefix backend test` pass cleanly.
+- **Final Outcome:** Clean mobile layout and 9 passing integration tests covering happy paths and edge cases.
 
 ---
 

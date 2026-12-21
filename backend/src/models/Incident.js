@@ -176,7 +176,14 @@ const incidentSchema = new mongoose.Schema(
 );
 
 // Indexes for fast deduplication, filtering, and dashboard queries
-incidentSchema.index({ fingerprint: 1, status: 1 });
+// Partial unique index guarantees at most one active incident per fingerprint
+incidentSchema.index(
+  { fingerprint: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ["open", "acknowledged"] } },
+  }
+);
 incidentSchema.index({ status: 1, severity: 1, createdAt: -1 });
 incidentSchema.index({ service: 1 });
 

@@ -18,6 +18,10 @@ export function errorHandler(err, _req, res, _next) {
     statusCode = 400;
     code = "INVALID_ID";
     message = `Invalid value for '${err.path}'.`;
+  } else if (err.code === 11000) {
+    statusCode = 409;
+    code = "DUPLICATE_CONFLICT";
+    message = "A conflicting active incident with the same fingerprint already exists.";
   } else if (err instanceof mongoose.Error.ValidationError) {
     statusCode = 400;
     code = "VALIDATION_ERROR";

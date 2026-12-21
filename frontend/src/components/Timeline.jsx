@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -21,9 +21,18 @@ const ICON_MAP = {
   reopened: RotateCcw,
 };
 
-export function Timeline({ entries = [], onAddComment, submitting }) {
-  const [actor, setActor] = useState("Ayush Agrawal");
+export function Timeline({
+  entries = [],
+  operatorName = "Operator",
+  onAddComment,
+  submitting,
+}) {
+  const [actor, setActor] = useState(operatorName);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    setActor(operatorName);
+  }, [operatorName]);
 
   async function handleSubmit(e) {
     e.preventDefault();

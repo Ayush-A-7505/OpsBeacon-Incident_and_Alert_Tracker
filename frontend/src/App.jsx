@@ -13,6 +13,22 @@ export default function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [showSimulate, setShowSimulate] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [operatorName, setOperatorName] = useState(() => {
+    try {
+      return localStorage.getItem("opsbeacon_operator") || "Operator";
+    } catch {
+      return "Operator";
+    }
+  });
+
+  const handleOperatorChange = useCallback((name) => {
+    setOperatorName(name);
+    try {
+      localStorage.setItem("opsbeacon_operator", name);
+    } catch {
+      // Ignore storage errors (e.g., private browsing quota)
+    }
+  }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -33,6 +49,8 @@ export default function App() {
 
   return (
     <Layout
+      operatorName={operatorName}
+      onOperatorChange={handleOperatorChange}
       onOpenCreate={() => setShowCreate(true)}
       onOpenSimulate={() => setShowSimulate(true)}
     >
@@ -60,6 +78,8 @@ export default function App() {
           path="/incidents/:id"
           element={
             <IncidentDetailPage
+              operatorName={operatorName}
+              onOperatorChange={handleOperatorChange}
               notify={notify}
               onDataChanged={bumpRefresh}
             />
@@ -70,6 +90,7 @@ export default function App() {
 
       {showCreate ? (
         <IncidentModal
+          operatorName={operatorName}
           onClose={() => setShowCreate(false)}
           onSaved={(result) => {
             setShowCreate(false);

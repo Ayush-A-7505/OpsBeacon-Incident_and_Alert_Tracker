@@ -3,7 +3,12 @@ import { X } from "lucide-react";
 import { ENVIRONMENTS, SEVERITIES, SEVERITY_LABELS } from "../constants/incident.js";
 import { createIncident, extractApiError, updateIncident } from "../services/api.js";
 
-export function IncidentModal({ initialData = null, onSaved, onClose }) {
+export function IncidentModal({
+  initialData = null,
+  operatorName = "Operator",
+  onSaved,
+  onClose,
+}) {
   const isEdit = Boolean(initialData);
   const [form, setForm] = useState({
     title: initialData?.title || "",
@@ -11,7 +16,7 @@ export function IncidentModal({ initialData = null, onSaved, onClose }) {
     service: initialData?.service || "",
     environment: initialData?.environment || "production",
     severity: initialData?.severity || "high",
-    reporter: initialData?.reporter || "Ayush Agrawal",
+    reporter: initialData?.reporter || operatorName,
     assignee: initialData?.assignee || "",
     alertKey: initialData?.alertKey || "",
     tagsText: initialData?.tags ? initialData.tags.join(", ") : "",

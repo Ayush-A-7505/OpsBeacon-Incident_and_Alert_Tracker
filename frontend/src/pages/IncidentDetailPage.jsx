@@ -26,7 +26,12 @@ import {
 } from "../services/api.js";
 import { formatDateTime, formatMinutes } from "../utils/format.js";
 
-export function IncidentDetailPage({ notify, onDataChanged }) {
+export function IncidentDetailPage({
+  operatorName = "Operator",
+  onOperatorChange,
+  notify,
+  onDataChanged,
+}) {
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -58,15 +63,17 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
     loadIncident();
   }, [loadIncident]);
 
+  const currentActor = operatorName.trim() || "Operator";
+
   async function handleAcknowledge() {
     setActionLoading(true);
     try {
       const res = await transitionIncidentStatus(id, {
         status: "acknowledged",
-        actor: "Ayush Agrawal",
+        actor: currentActor,
       });
       setIncident(res.data);
-      notify("Incident acknowledged.", "success");
+      notify(`Incident acknowledged by ${currentActor}.`, "success");
       onDataChanged();
     } catch (err) {
       notify(extractApiError(err).message, "error");
@@ -76,13 +83,15 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
   }
 
   async function handleResolveSubmit({ actor, rootCause, resolutionSummary }) {
+    const resolvedActor = actor.trim() || currentActor;
+    onOperatorChange?.(resolvedActor);
     setActionLoading(true);
     setResolveError("");
     setResolveFieldErrors({});
     try {
       const res = await transitionIncidentStatus(id, {
         status: "resolved",
-        actor,
+        actor: resolvedActor,
         rootCause,
         resolutionSummary,
       });
@@ -104,11 +113,11 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
     try {
       const res = await transitionIncidentStatus(id, {
         status: "open",
-        actor: "Ayush Agrawal",
+        actor: currentActor,
         note: "Reopened from incident detail console.",
       });
       setIncident(res.data);
-      notify("Incident reopened.", "success");
+      notify(`Incident reopened by ${currentActor}.`, "success");
       onDataChanged();
     } catch (err) {
       notify(extractApiError(err).message, "error");
@@ -118,6 +127,9 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
   }
 
   async function handleAddComment(payload) {
+    if (payload.actor?.trim()) {
+      onOperatorChange?.(payload.actor.trim());
+    }
     setActionLoading(true);
     try {
       const res = await addComment(id, payload);
@@ -312,6 +324,7 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
 
           <Timeline
             entries={incident.timeline || []}
+            operatorName={operatorName}
             onAddComment={handleAddComment}
             submitting={actionLoading}
           />
@@ -369,6 +382,7 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
       {showEdit ? (
         <IncidentModal
           initialData={incident}
+          operatorName={operatorName}
           onClose={() => setShowEdit(false)}
           onSaved={(result) => {
             setIncident(result.data);
@@ -382,6 +396,7 @@ export function IncidentDetailPage({ notify, onDataChanged }) {
       {showResolve ? (
         <ResolveModal
           incidentTitle={incident.title}
+          operatorName={operatorName}
           loading={actionLoading}
           error={resolveError}
           fieldErrors={resolveFieldErrors}

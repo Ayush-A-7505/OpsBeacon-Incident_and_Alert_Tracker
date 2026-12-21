@@ -492,6 +492,9 @@ textarea {
   padding: 3px;
   border-radius: var(--radius-sm);
   gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .tab-btn {
@@ -503,6 +506,8 @@ textarea {
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tab-btn.active {

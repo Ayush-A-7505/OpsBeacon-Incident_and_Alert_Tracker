@@ -1,7 +1,13 @@
 import { Activity, LayoutDashboard, ListFilter, Plus, Webhook } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
-export function Layout({ children, onOpenCreate, onOpenSimulate }) {
+export function Layout({
+  children,
+  operatorName = "Operator",
+  onOperatorChange,
+  onOpenCreate,
+  onOpenSimulate,
+}) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -34,6 +40,23 @@ export function Layout({ children, onOpenCreate, onOpenSimulate }) {
         </nav>
 
         <div className="sidebar-actions">
+          <div className="form-field" style={{ marginBottom: 4 }}>
+            <label
+              className="form-label"
+              htmlFor="sidebar-operator"
+              style={{ fontSize: "0.72rem" }}
+            >
+              Acting as
+            </label>
+            <input
+              id="sidebar-operator"
+              className="input"
+              style={{ padding: "6px 9px", fontSize: "0.82rem" }}
+              value={operatorName}
+              onChange={(e) => onOperatorChange?.(e.target.value)}
+              placeholder="Operator name"
+            />
+          </div>
           <button
             type="button"
             className="btn btn-primary btn-full"

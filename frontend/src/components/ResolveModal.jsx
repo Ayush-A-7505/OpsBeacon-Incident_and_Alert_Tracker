@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 
-export function ResolveModal({ incidentTitle, loading, error, fieldErrors = {}, onSubmit, onClose }) {
-  const [actor, setActor] = useState("Ayush Agrawal");
+export function ResolveModal({
+  incidentTitle,
+  operatorName = "Operator",
+  loading,
+  error,
+  fieldErrors = {},
+  onSubmit,
+  onClose,
+}) {
+  const [actor, setActor] = useState(operatorName);
   const [rootCause, setRootCause] = useState("");
   const [resolutionSummary, setResolutionSummary] = useState("");
 

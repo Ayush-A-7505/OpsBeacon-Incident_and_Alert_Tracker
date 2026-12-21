@@ -19,7 +19,8 @@ const timelineEntrySchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 1000,
+      // A 1,000-character note or root cause can include a generated event prefix.
+      maxlength: 1200,
     },
     actor: {
       type: String,

@@ -22,7 +22,7 @@ I wanted to make something related to cloud operations. When a service has a pro
 2. Create an incident from **New Incident**, or open **Simulate Alert** and send a sample alert twice.
 3. Open the incident to see its details, grouped alert count, SLA, and timeline.
 4. Acknowledge it, add a note, then resolve it with a root cause and a short summary of the fix.
-5. If needed, reopen it and watch the new response SLA begin.
+5. Reopen it if the problem comes back. The response and resolution timers start again when you reopen it. If you change the severity, the new deadline still counts from when you reopened it.
 
 ## Tech stack
 
@@ -53,7 +53,7 @@ frontend/
 
 ## Run it locally
 
-You need Node.js 18 or newer, npm, and a running MongoDB server. The default MongoDB address is `mongodb://127.0.0.1:27017`.
+You need Node.js 20 or newer, npm, and a running MongoDB server. I tested the app with Node.js 24 and MongoDB 8.2. The default MongoDB address is `mongodb://127.0.0.1:27017`.
 
 From the project root, install both sets of dependencies:
 
@@ -89,14 +89,16 @@ The app works with an empty database. If you want example incidents, run `npm --
 
 I tested the main workflow in the browser: creating and editing an incident, checking validation messages, adding a note, acknowledging, resolving, reopening, sending duplicate alerts, and using the dashboard and list filters.
 
-The backend has **9 API tests**, including tests for concurrent duplicate alerts, reopening an incident, and updating its alert grouping key after an edit. To run them with local MongoDB:
+The backend has **11 API tests**. They cover cases like 20 identical alerts arriving together, severity changes after reopening, and saving a 1,000-character root cause.
+
+Run these commands from the project root to test the API and build the frontend.
 
 ```bash
 npm --prefix backend test
 npm --prefix frontend run build
 ```
 
-The tests use a separate `opsbeacon_test` database. All 9 tests and the frontend build passed in my local review.
+The tests clear the incidents in a separate database called `opsbeacon_test` before each test. All 11 tests and the frontend build passed locally.
 
 ## Screenshots and demo
 
@@ -118,7 +120,7 @@ These screenshots are from the app running locally with example incidents I used
 
 ![OpsBeacon incident detail](docs/screenshots/incident-detail.jpg)
 
-For a quick demo, click **Simulate Alert** and send the Payments 5xx sample twice. It should appear as one incident with two grouped alerts.
+For a quick demo, open **Simulate Alert** and send **Payments 5xx** twice. Both alerts should appear under the same incident. If you start with an empty database, the count goes from 1 to 2. If you just loaded the sample data, the incident already has 6 alerts, so the count goes from 6 to 7 to 8.
 
 ## How I used Code0
 

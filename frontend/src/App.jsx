@@ -81,7 +81,7 @@ export default function App() {
               operatorName={operatorName}
               onOperatorChange={handleOperatorChange}
               notify={notify}
-              onDataChanged={bumpRefresh}
+              refreshKey={refreshKey}
             />
           }
         />

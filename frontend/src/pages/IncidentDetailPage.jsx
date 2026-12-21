@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -30,13 +30,12 @@ export function IncidentDetailPage({
   operatorName = "Operator",
   onOperatorChange,
   notify,
-  onDataChanged,
+  refreshKey,
 }) {
   const { id } = useParams();
   const navigate = useNavigate();
 
   const [incident, setIncident] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -46,22 +45,19 @@ export function IncidentDetailPage({
   const [resolveFieldErrors, setResolveFieldErrors] = useState({});
   const [showDelete, setShowDelete] = useState(false);
 
-  const loadIncident = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await fetchIncidentById(id);
-      setIncident(data);
-    } catch (err) {
-      setError(extractApiError(err).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
+  // Refresh after alerts sent from the sidebar without clearing a draft note.
   useEffect(() => {
-    loadIncident();
-  }, [loadIncident]);
+    let cancelled = false;
+    setError("");
+    fetchIncidentById(id)
+      .then((data) => {
+        if (!cancelled) setIncident(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(extractApiError(err).message);
+      });
+    return () => { cancelled = true; };
+  }, [id, refreshKey]);
 
   const currentActor = operatorName.trim() || "Operator";
 
@@ -74,7 +70,6 @@ export function IncidentDetailPage({
       });
       setIncident(res.data);
       notify(`Incident acknowledged by ${currentActor}.`, "success");
-      onDataChanged();
     } catch (err) {
       notify(extractApiError(err).message, "error");
     } finally {
@@ -98,7 +93,6 @@ export function IncidentDetailPage({
       setIncident(res.data);
       setShowResolve(false);
       notify("Incident resolved and post-mortem saved.", "success");
-      onDataChanged();
     } catch (err) {
       const parsed = extractApiError(err);
       setResolveError(parsed.message);
@@ -118,7 +112,6 @@ export function IncidentDetailPage({
       });
       setIncident(res.data);
       notify(`Incident reopened by ${currentActor}.`, "success");
-      onDataChanged();
     } catch (err) {
       notify(extractApiError(err).message, "error");
     } finally {
@@ -149,7 +142,6 @@ export function IncidentDetailPage({
     try {
       await deleteIncident(id);
       notify("Incident deleted.", "success");
-      onDataChanged();
       navigate("/incidents");
     } catch (err) {
       notify(extractApiError(err).message, "error");
@@ -157,7 +149,7 @@ export function IncidentDetailPage({
     }
   }
 
-  if (loading) {
+  if (!error && incident?._id !== id.toLowerCase()) {
     return (
       <div className="card card-pad">
         <div className="empty-state">
@@ -388,7 +380,6 @@ export function IncidentDetailPage({
             setIncident(result.data);
             setShowEdit(false);
             notify("Incident updated.", "success");
-            onDataChanged();
           }}
         />
       ) : null}

@@ -311,6 +311,62 @@ describe("OpsBeacon API Integration Tests", () => {
     );
   });
 
+  it("keeps the reopen time when an edit and a duplicate alert raise severity", async () => {
+    const alert = {
+      title: "Checkout queue stalled",
+      description: "No orders have been processed.",
+      service: "checkout",
+      severity: "low",
+    };
+    const created = await request(app).post("/api/incidents").send(alert).expect(201);
+    const id = created.body.data._id;
+    const path = `/api/incidents/${id}`;
+    const resolution = {
+      status: "resolved",
+      rootCause: "The worker stopped.",
+      resolutionSummary: "Restarted the worker.",
+    };
+    await request(app).patch(`${path}/status`).send(resolution).expect(200);
+    // Make the original creation time an hour older than the new SLA window.
+    await Incident.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(id) },
+      { $set: { createdAt: new Date(Date.now() - 60 * 60000) } }
+    );
+    const reopened = await request(app).patch(`${path}/status`).send({ status: "open" }).expect(200);
+    const start = Date.parse(reopened.body.data.timeline.at(-1).createdAt);
+    const edited = await request(app).patch(path).send({ severity: "high" }).expect(200);
+    assert.equal(Date.parse(edited.body.data.slaDueAt), start + 30 * 60000);
+
+    const escalated = await request(app).post("/api/alerts/webhook")
+      .send({ ...alert, severity: "critical" }).expect(200);
+    assert.equal(escalated.body.data._id, id);
+    assert.equal(Date.parse(escalated.body.data.slaDueAt), start + 15 * 60000);
+    const resolved = await request(app).patch(`${path}/status`).send(resolution).expect(200);
+    assert.equal(resolved.body.data.slaBreached, false);
+    assert.ok(resolved.body.data.mttaMinutes < 1);
+    assert.ok(resolved.body.data.mttrMinutes < 1);
+  });
+
+  it("stores a full 1,000-character root cause and rejects longer input", async () => {
+    const created = await request(app).post("/api/incidents").send({
+      title: "Queue backlog",
+      description: "The queue stopped draining.",
+      service: "worker",
+      severity: "medium",
+    }).expect(201);
+    const path = `/api/incidents/${created.body.data._id}/status`;
+    const payload = {
+      status: "resolved",
+      rootCause: "x".repeat(1000),
+      resolutionSummary: "Restarted the queue.",
+    };
+    await request(app).patch(path).send({ ...payload, rootCause: payload.rootCause + "x" }).expect(400);
+    await request(app).patch(path).send(payload).expect(200);
+    const saved = await Incident.findById(created.body.data._id);
+    assert.equal(saved.rootCause, payload.rootCause);
+    assert.ok(saved.timeline.at(-1).message.endsWith(payload.rootCause));
+  });
+
   it("recomputes fingerprint on title/service edit and returns 409 on conflict", async () => {
     const first = await request(app).post("/api/incidents").send({
       title: "Cache miss spike",

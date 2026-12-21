@@ -16,7 +16,7 @@ export function IncidentModal({
     service: initialData?.service || "",
     environment: initialData?.environment || "production",
     severity: initialData?.severity || "high",
-    reporter: initialData?.reporter || operatorName,
+    actor: operatorName.trim() || "Operator",
     assignee: initialData?.assignee || "",
     alertKey: initialData?.alertKey || "",
     tagsText: initialData?.tags ? initialData.tags.join(", ") : "",
@@ -56,10 +56,10 @@ export function IncidentModal({
 
     try {
       const result = isEdit
-        ? await updateIncident(initialData._id, { ...payload, actor: form.reporter || "Operator" })
+        ? await updateIncident(initialData._id, { ...payload, actor: form.actor.trim() || "Operator" })
         : await createIncident({
             ...payload,
-            reporter: form.reporter,
+            reporter: form.actor,
             alertKey: form.alertKey,
           });
       onSaved(result);
@@ -203,8 +203,8 @@ export function IncidentModal({
                   <input
                     id="inc-actor"
                     className="input"
-                    value={form.reporter}
-                    onChange={(e) => updateField("reporter", e.target.value)}
+                    value={form.actor}
+                    onChange={(e) => updateField("actor", e.target.value)}
                     placeholder="Your name"
                   />
                 </div>

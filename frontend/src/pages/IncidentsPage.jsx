@@ -20,8 +20,9 @@ const STATUS_TABS = [
 
 export function IncidentsPage({ refreshKey, onOpenCreate, onOpenSimulate }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [searchInput, setSearchInput] = useState(searchParams.get("search") || "");
-  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get("search") || "");
+  const search = searchParams.get("search") || "";
+  const [searchInput, setSearchInput] = useState(search);
+  const [retryKey, setRetryKey] = useState(0);
 
   const status = searchParams.get("status") || "";
   const severity = searchParams.get("severity") || "";
@@ -35,56 +36,52 @@ export function IncidentsPage({ refreshKey, onOpenCreate, onOpenSimulate }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Debounce search input so we don't spam the API on every keystroke
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  function updateParam(key, value) {
+  const updateParam = useCallback((key, value) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "page") next.set("page", "1");
     setSearchParams(next, { replace: true });
-  }
+  }, [searchParams, setSearchParams]);
+
+  // Apply the search and page reset together, after the user stops typing.
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+
+  useEffect(() => {
+    const value = searchInput.trim();
+    if (value === search) return;
+    const timer = setTimeout(() => updateParam("search", value), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, search, updateParam]);
 
   function clearFilters() {
     setSearchInput("");
-    setDebouncedSearch("");
     setSearchParams({}, { replace: true });
   }
 
-  const loadIncidents = useCallback(async () => {
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError("");
-    try {
-      const res = await fetchIncidents({
-        search: debouncedSearch,
-        status,
-        severity,
-        service,
-        sort,
-        page,
-        limit: 10,
+    fetchIncidents({ search, status, severity, service, sort, page, limit: 10 })
+      .then((res) => {
+        if (cancelled) return;
+        setIncidents(res.data);
+        setMeta(res.meta);
+        setServices(res.services || []);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(extractApiError(err).message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-      setIncidents(res.data);
-      setMeta(res.meta);
-      setServices(res.services || []);
-    } catch (err) {
-      setError(extractApiError(err).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedSearch, status, severity, service, sort, page]);
+    return () => { cancelled = true; };
+  }, [search, status, severity, service, sort, page, refreshKey, retryKey]);
 
-  useEffect(() => {
-    loadIncidents();
-  }, [loadIncidents, refreshKey]);
-
-  const hasFilters = Boolean(debouncedSearch || status || severity || service || sort !== "newest");
+  const hasFilters = Boolean(search || status || severity || service || sort !== "newest");
 
   return (
     <div>
@@ -192,7 +189,7 @@ export function IncidentsPage({ refreshKey, onOpenCreate, onOpenSimulate }) {
             title="Failed to load incidents"
             message={error}
             action={
-              <button type="button" className="btn btn-primary" onClick={loadIncidents}>
+              <button type="button" className="btn btn-primary" onClick={() => setRetryKey((k) => k + 1)}>
                 Retry
               </button>
             }

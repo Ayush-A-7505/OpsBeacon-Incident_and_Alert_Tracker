@@ -33,6 +33,11 @@ export function getSlaDueDate(severity, fromDate = new Date()) {
   };
 }
 
+// The deadline and target belong to the current opening, even after a reopen.
+function slaWindowStart(incident) {
+  return new Date(incident.slaDueAt.getTime() - incident.slaTargetMinutes * 60000);
+}
+
 /**
  * Atomically groups an incoming alert into an existing active incident.
  * Uses $inc/$set/$push so concurrent requests never lose occurrence counts.
@@ -72,7 +77,7 @@ async function groupIntoActiveIncident(fingerprint, payload, actor, source, now)
     const previousSeverity = updated.severity;
     const { slaTargetMinutes, slaDueAt } = getSlaDueDate(
       payload.severity,
-      updated.createdAt
+      slaWindowStart(updated)
     );
 
     const escalated = await Incident.findOneAndUpdate(
@@ -202,7 +207,7 @@ export async function updateIncidentMetadata(id, updates) {
     incident.severity = updates.severity;
     const { slaTargetMinutes, slaDueAt } = getSlaDueDate(
       updates.severity,
-      incident.createdAt
+      slaWindowStart(incident)
     );
     incident.slaTargetMinutes = slaTargetMinutes;
     incident.slaDueAt = slaDueAt;
@@ -288,17 +293,14 @@ export async function transitionIncidentStatus(id, payload) {
     incident.assignee = payload.assignee.trim();
   }
 
+  if (nextStatus !== "open" && !incident.acknowledgedAt) {
+    incident.acknowledgedAt = now;
+    incident.mttaMinutes = minutesBetween(slaWindowStart(incident), now);
+    incident.slaBreached = now > incident.slaDueAt;
+  }
+
   if (nextStatus === "acknowledged") {
     incident.status = "acknowledged";
-    if (!incident.acknowledgedAt) {
-      incident.acknowledgedAt = now;
-      // Measure MTTA from the start of the current SLA window (createdAt or last reopen time)
-      const windowStart = new Date(
-        incident.slaDueAt.getTime() - incident.slaTargetMinutes * 60000
-      );
-      incident.mttaMinutes = minutesBetween(windowStart, now);
-      incident.slaBreached = now > incident.slaDueAt;
-    }
     const suffix = payload.note ? ` — ${payload.note}` : "";
     incident.timeline.push({
       type: "status_changed",
@@ -308,16 +310,8 @@ export async function transitionIncidentStatus(id, payload) {
     });
   } else if (nextStatus === "resolved") {
     incident.status = "resolved";
-    if (!incident.acknowledgedAt) {
-      incident.acknowledgedAt = now;
-      const windowStart = new Date(
-        incident.slaDueAt.getTime() - incident.slaTargetMinutes * 60000
-      );
-      incident.mttaMinutes = minutesBetween(windowStart, now);
-      incident.slaBreached = now > incident.slaDueAt;
-    }
     incident.resolvedAt = now;
-    incident.mttrMinutes = minutesBetween(incident.createdAt, now);
+    incident.mttrMinutes = minutesBetween(slaWindowStart(incident), now);
     incident.rootCause = payload.rootCause.trim();
     incident.resolutionSummary = payload.resolutionSummary.trim();
     incident.timeline.push({

@@ -1,238 +1,138 @@
 # OpsBeacon
 
-**Smart Incident Response, Alert Deduplication & SLA Tracking** built with the MERN stack.
+OpsBeacon is a small incident and alert tracker I built with the MERN stack for the Frigga Cloud internship assignment.
 
-OpsBeacon helps small engineering teams tame noisy alerts, track response SLAs in real time, enforce a clean incident lifecycle, and capture post-mortem learnings after every outage.
+## Why I built it
 
----
+I wanted to make something related to cloud operations. When a service has a problem, the same alert can arrive many times. It can become hard to tell which issues are still open, who is working on them, and whether the team responded in time. OpsBeacon puts those details in one place.
 
-## 1. Problem & Overview
+## What the app can do
 
-Engineering teams often lose track of production issues when alerts arrive repeatedly across chat or spreadsheets:
-- Duplicate alerts cause alert fatigue and hide critical outages.
-- It is unclear who acknowledged an incident or whether response SLAs are breaching.
-- Root causes and fixes are forgotten once an outage ends.
+- **Create and manage incidents:** Add a title, description, service, environment, severity, assignee, and tags. You can edit an incident later.
+- **Group repeated alerts:** If the same alert arrives again while an incident is active, OpsBeacon adds it to that incident and increases its occurrence count. A more serious repeat alert can raise the severity.
+- **Simulate a webhook:** The app has sample alerts you can send from the UI. Sending the same sample twice is an easy way to see grouping work.
+- **Track the response:** Incidents can be open, acknowledged, or resolved. You can reopen a resolved incident if the problem returns.
+- **Show SLA and timing:** Each severity has a response target: critical 15 minutes, high 30 minutes, medium 2 hours, and low 24 hours. The app shows the SLA state and calculates response and resolution times.
+- **Keep notes and a timeline:** Operators can add investigation notes. The timeline also records changes such as acknowledgment, severity updates, resolution, and reopening.
+- **See the bigger picture:** The dashboard shows incident counts, critical issues, SLA breaches, duplicates grouped, and charts by severity and service. The incident list supports search, filters, sorting, and pages.
 
-**OpsBeacon** solves this with a focused incident workspace featuring deterministic alert deduplication, a monitoring-style webhook ingestion API, enforced state transitions, automatic MTTA/MTTR metrics, and a chronological audit timeline.
+## How to try it
 
----
+1. Enter your name in **Acting as** so your actions appear with the right name in the timeline.
+2. Create an incident from **New Incident**, or open **Simulate Alert** and send a sample alert twice.
+3. Open the incident to see its details, grouped alert count, SLA, and timeline.
+4. Acknowledge it, add a note, then resolve it with a root cause and a short summary of the fix.
+5. If needed, reopen it and watch the new response SLA begin.
 
-## 2. Features & Functionality
+## Tech stack
 
-- **Alert Deduplication (Fingerprinting):** Computes a deterministic key (`alertKey` or normalized `service + title`). Repeated alerts matching an `open` or `acknowledged` incident are grouped into the existing incident, incrementing `occurrenceCount`, updating `lastSeenAt`, escalating severity when higher, and logging a timeline event.
-- **Webhook Ingestion API + Live Simulator:** Exposes `POST /api/alerts/webhook` (with optional `X-Webhook-Secret` header support) plus an in-app **Simulate Alert** modal to send preset JSON payloads and watch deduplication live.
-- **Enforced Incident Lifecycle:** Backend state machine allows only valid transitions (`open` → `acknowledged` → `resolved`, plus `reopen`). Automatically calculates **MTTA** (Mean Time to Acknowledge) and **MTTR** (Mean Time to Resolve).
-- **Severity-Based SLA Tracking:** Calculates acknowledge deadlines by severity (`critical`: 15 min, `high`: 30 min, `medium`: 2 hrs, `low`: 24 hrs) and displays live **Within SLA / At Risk / Breached / SLA Met / SLA Missed** badges.
-- **Post-Mortem Resolution:** Resolving an incident requires a brief **Root Cause** and **Resolution Summary** (validated on both client and server).
-- **Audit Timeline & Notes:** Records system events (`created`, `deduplicated`, `status_changed`, `severity_changed`, `assignee_changed`, `resolved`, `reopened`) alongside manual investigation notes.
-- **Analytics Dashboard:** Uses MongoDB aggregation pipelines for KPI cards (Open, Critical Active, SLA Breached, Avg MTTA/MTTR, **Duplicates Suppressed**) and Recharts visualizations by severity and service.
-- **Search, Filter, Sort & Pagination:** Debounced search, status tabs, severity/service dropdowns, custom severity sorting, and server-side pagination.
+| Part | What I used |
+| --- | --- |
+| Frontend | React.js, Vite, React Router, Axios, Recharts, CSS |
+| Backend | Node.js, Express.js, Zod for request validation |
+| Database | MongoDB with Mongoose |
+| Tests | Node's test runner and Supertest |
 
----
+The React app calls the Express API. The API validates requests, handles incident rules, and saves the data in MongoDB. The main folders are:
 
-## 3. Technologies Used
-
-| Layer | Technologies |
-|---|---|
-| **Frontend** | React 19, Vite 6, React Router 7, Axios, Recharts, Lucide Icons, custom CSS design tokens |
-| **Backend** | Node.js, Express 5, Zod (request validation), Helmet, CORS, dotenv |
-| **Database** | MongoDB (local or Atlas), Mongoose 8 (indexes + aggregation pipelines) |
-| **Testing** | Node built-in test runner (`node:test`) + Supertest |
-
----
-
-## 4. Application Architecture
-
-```mermaid
-flowchart LR
-  User["User (Browser)"]
-  Webhook["Monitoring Tool / Simulate Alert UI"]
-  FE["React + Vite Frontend (:5173)"]
-  API["Express 5 REST API (:5000)"]
-  Svc["Incident Service (Dedup, SLA, State Machine)"]
-  DB[("MongoDB (incidents collection)")]
-
-  User --> FE
-  FE -->|"/api proxy via Axios"| API
-  Webhook -->|"POST /api/alerts/webhook"| API
-  API --> Svc
-  Svc -->|"Mongoose ODM"| DB
-```
-
-### Folder Structure
 ```text
-├── backend/
-│   ├── src/
-│   │   ├── config/db.js              # MongoDB connection helper
-│   │   ├── constants/incident.js     # Enums, SLA targets, valid transitions
-│   │   ├── models/Incident.js        # Mongoose schema + embedded timeline + indexes
-│   │   ├── validators/               # Zod request & query validation schemas
-│   │   ├── middleware/               # Validation, ObjectId guard, webhook auth, errorHandler
-│   │   ├── services/incidentService.js # Deduplication, escalation, transitions, metrics
-│   │   ├── controllers/              # Route handlers & MongoDB stats aggregations
-│   │   ├── routes/                   # /api/incidents, /api/alerts, /api/stats
-│   │   ├── utils/                    # ApiError & asyncHandler
-│   │   ├── app.js                    # Express app (exported cleanly for tests)
-│   │   ├── server.js                 # Startup entrypoint
-│   │   └── seed.js                   # Seeds 14 realistic DevOps incidents
-│   └── tests/api.test.js             # Integration tests (node:test + supertest)
-└── frontend/
-    └── src/
-        ├── constants/                # Labels, colors, sample webhook presets
-        ├── services/api.js           # Axios client & error extractor
-        ├── utils/                    # SLA & date/duration formatters
-        ├── components/               # Layout, badges, modals, timeline, toasts
-        └── pages/                    # Dashboard, Incidents Console, Incident Detail
+backend/
+  src/
+    routes/       API endpoints
+    controllers/  Request handling and dashboard data
+    services/     Alert grouping, status changes, and SLA logic
+    models/       MongoDB incident model
+    validators/   Request validation
+  tests/          API tests
+frontend/
+  src/
+    pages/        Dashboard, incident list, and detail page
+    components/   Forms, badges, timeline, and layout
+    services/     API calls
 ```
 
----
+## Run it locally
 
-## 5. Setup & Installation
+You need Node.js 18 or newer, npm, and a running MongoDB server. The default MongoDB address is `mongodb://127.0.0.1:27017`.
 
-### Prerequisites
-- **Node.js** `v18+` (tested on `v24.15.0`)
-- **MongoDB** running locally on `mongodb://127.0.0.1:27017` (or update `MONGODB_URI` to a MongoDB Atlas URI)
+From the project root, install both sets of dependencies:
 
-### 1. Clone & install dependencies
 ```bash
-git clone <your-repo-url>
-cd opsbeacon
-
 npm --prefix backend install
 npm --prefix frontend install
 ```
 
-### 2. Configure environment variables
-Copy the example env files (already configured for local MongoDB):
-```bash
-# Backend
-cp backend/.env.example backend/.env
+Copy the example environment files. In PowerShell:
 
-# Frontend
-cp frontend/.env.example frontend/.env
+```powershell
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
 ```
 
-`backend/.env` defaults:
-```env
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb://127.0.0.1:27017/opsbeacon
-CLIENT_ORIGIN=http://localhost:5173
-WEBHOOK_SECRET=
-```
+On macOS or Linux, use `cp` instead of `Copy-Item`. The example files are set up for a local MongoDB server. If yours uses a different address, change `MONGODB_URI` in `backend/.env`.
 
-### 3. Seed realistic demo data
-Make sure MongoDB is running, then run:
-```bash
-npm --prefix backend run seed
-```
-*(Use `npm --prefix backend run seed:reset` to wipe and re-seed fresh data.)*
-
----
-
-## 6. Running the Application & Tests
-
-Open two terminals from the project root:
+Start MongoDB first. Then open two terminals in the project root:
 
 ```bash
-# Terminal 1 — Backend API (http://localhost:5000)
+# Terminal 1: API
 npm --prefix backend run dev
 
-# Terminal 2 — Frontend UI (http://localhost:5173)
+# Terminal 2: React app
 npm --prefix frontend run dev
 ```
 
-Verify the API is healthy:
-```bash
-curl http://localhost:5000/api/health
-```
+Open [http://localhost:5173](http://localhost:5173). You can check the API at [http://localhost:5000/api/health](http://localhost:5000/api/health). It should say the database is connected.
 
-### Send a sample webhook alert manually
-```bash
-curl -X POST http://localhost:5000/api/alerts/webhook \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "High 5xx error rate on checkout endpoint",
-    "description": "HTTP 5xx rate spiked to 8.1% over the last 3 minutes.",
-    "service": "payments-svc",
-    "environment": "production",
-    "severity": "critical",
-    "reporter": "prometheus",
-    "alertKey": "prom-payments-5xx"
-  }'
-```
-Run the same command twice to see the first call return **`201 Created`** (or **`200 OK`** if seeded) and subsequent calls return **`200 OK`** with `"deduplicated": true`.
+The app works with an empty database. If you want example incidents, run `npm --prefix backend run seed` once while MongoDB is running. This command skips seeding if incidents already exist. You can also create your own incidents or use **Simulate Alert**.
 
-### Run automated integration tests
-Tests use a separate database (`opsbeacon_test`) so your demo data is untouched:
+## Testing
+
+I tested the main workflow in the browser: creating and editing an incident, checking validation messages, adding a note, acknowledging, resolving, reopening, sending duplicate alerts, and using the dashboard and list filters.
+
+The backend has **9 API tests**, including tests for concurrent duplicate alerts, reopening an incident, and updating its alert grouping key after an edit. To run them with local MongoDB:
+
 ```bash
 npm --prefix backend test
-```
-
-### Build frontend for production
-```bash
 npm --prefix frontend run build
 ```
 
----
+The tests use a separate `opsbeacon_test` database. All 9 tests and the frontend build passed in my local review.
 
-## 7. Screenshots / Demonstration
+## Screenshots and demo
 
-> **TODO (before submitting):** Add screenshots or a short GIF from your running app:
-> - Dashboard with KPIs, Recharts graphs, and Attention Required queue
-> - Incidents Console showing search, filters, SLA badges, and `×N` dedup badges
-> - Simulate Alert modal demonstrating `200 OK Deduplicated`
-> - Incident Detail view showing metrics, Post-Mortem summary, and Audit Timeline
+These screenshots are from the app running locally with example incidents I used for testing.
 
----
+**Dashboard:** incident counts, SLA status, and charts.
 
-## 8. AI Development Experience (Code0)
+![OpsBeacon dashboard](docs/screenshots/dashboard.jpg)
 
-I installed **CodeZero (`frigga.code0`)** in VS Code, signed in with Frigga, and indexed the `OpsBeacon` repository locally so the workspace graph mapped the full flow from React pages through Express routes, controllers, services, and Mongoose models.
+**Incident list:** search, filters, status, and grouped alert counts.
 
-Code0 was most useful when **tracing cross-layer behavior and reviewing edge cases** rather than just generating boilerplate. After fixing an issue, every change was verified independently with automated integration tests (`npm --prefix backend test`), a production frontend build (`npm --prefix frontend run build`), and manual checks against local MongoDB.
+![OpsBeacon incident list](docs/screenshots/incidents.jpg)
 
-> **Before submitting:** Double-check the descriptions below against your exact Code0 VS Code session and attach 1–2 screenshots if available.
+**Alert simulator:** sample webhook payloads you can send from the app.
 
----
+![OpsBeacon alert simulator](docs/screenshots/alert-simulator.jpg)
 
-## 9. Specific Tasks Completed Using Code0
+**Incident detail:** response actions, SLA, notes, and the timeline.
 
-### 1. Concurrent Alert Deduplication Race Condition
-- **Task / Goal:** Ensure simultaneous identical webhook alerts cannot create duplicate active incidents or lose `occurrenceCount` updates under burst traffic.
-- **How Code0 Helped:** Used Code0's codebase context to trace `ingestAlert()` in `backend/src/services/incidentService.js` alongside the indexes in `backend/src/models/Incident.js`, revealing a check-then-write race (`findOne` → `create` / in-memory `+= 1` → `save`).
-- **What I Independently Verified:** Added a MongoDB **partial unique index** (`{ fingerprint: 1 }` where `status` is `open` or `acknowledged`), replaced in-memory increments with atomic `findOneAndUpdate` (`$inc` / `$set` / `$push`), caught `E11000` duplicate-key races to retry atomically, and added two stress tests sending **20 concurrent identical alerts** (`Promise.all`).
-- **Final Outcome:** Burst alerts reliably collapse into **1 active incident** with zero lost updates (`occurrenceCount: 20` on cold burst, `21` on existing incident).
+![OpsBeacon incident detail](docs/screenshots/incident-detail.jpg)
 
-### 2. Reopen Lifecycle & SLA / MTTA Reset Bug
-- **Task / Goal:** Fix reopened incidents still displaying `SLA Met` and reusing the previous acknowledgment time / MTTA.
-- **How Code0 Helped:** Traced the state transition in `transitionIncidentStatus()` (`backend/src/services/incidentService.js`) together with `getSlaInfo()` (`frontend/src/utils/sla.js`), confirming that reopening cleared `resolvedAt`/`mttrMinutes` but left `acknowledgedAt` and `mttaMinutes` intact.
-- **What I Independently Verified:** Reset `acknowledgedAt`, `mttaMinutes`, and `slaBreached` on reopen alongside a fresh `slaDueAt` window, computed MTTA from the start of the active SLA window, and added an automated regression test covering **resolve → reopen → second acknowledge**.
-- **Final Outcome:** Reopened incidents immediately show an active `Open` SLA countdown and record a fresh MTTA when acknowledged again.
+For a quick demo, click **Simulate Alert** and send the Payments 5xx sample twice. It should appear as one incident with two grouped alerts.
 
-### 3. Stale Deduplication Fingerprint on Edit
-- **Task / Goal:** Keep deduplication accurate when an operator renames an incident's `title` or updates its `service`.
-- **How Code0 Helped:** Reviewed `updateIncidentMetadata()` in `backend/src/services/incidentService.js` and `errorHandler.js` to spot that `fingerprint` was only calculated during creation.
-- **What I Independently Verified:** Recomputed `fingerprint` whenever `title` or `service` changes, mapped MongoDB `E11000` collisions to a clean **`409 Conflict`** (`DUPLICATE_FINGERPRINT`), and added an integration test verifying both renaming and conflict rejection.
-- **Final Outcome:** Edited incidents match future alerts under their updated identity without risking duplicate active collisions.
+## How I used Code0
 
-### 4. Dynamic Operator Attribution (Removing Hardcoded Name)
-- **Task / Goal:** Ensure Acknowledge, Reopen, Resolve, Edit, and Comment timeline events record the active operator's name instead of a hardcoded default.
-- **How Code0 Helped:** Located every hardcoded actor default across `IncidentDetailPage.jsx`, `ResolveModal.jsx`, `Timeline.jsx`, and `IncidentModal.jsx`.
-- **What I Independently Verified:** Added a shared `operatorName` state in `App.jsx` (persisted in `localStorage`) with an editable **Acting as** field in `Layout.jsx`, and verified actions attribute events to the configured operator name.
-- **Final Outcome:** Multi-operator audit timelines accurately reflect whoever performed each action.
+I built the first version with Antigravity. I then used the **Code0 VS Code extension** to understand the code across the frontend, API, and database and work through issues found during testing. I checked the results myself with the browser, API tests, and a frontend build. Here are five specific activities:
 
-### 5. Mobile Responsive Polish & Regression Test Coverage
-- **Task / Goal:** Prevent horizontal overflow on narrow phone viewports and lock in automated tests for the discovered edge cases.
-- **How Code0 Helped:** Reviewed the `.tabs` / `.tab-btn` rules in `frontend/src/index.css` and identified untested scenarios in `backend/tests/api.test.js`.
-- **What I Independently Verified:** Enabled contained horizontal scrolling on `.tabs` (`max-width: 100%; overflow-x: auto`) and verified `npm --prefix frontend run build` and `npm --prefix backend test` pass cleanly.
-- **Final Outcome:** Clean mobile layout and 9 passing integration tests covering happy paths and edge cases.
+1. **Repeated alerts arriving together.** Code0 helped me follow the alert handling code and the MongoDB index. I checked the issue by sending 20 alerts at once, then verified that they became one incident and that none of the occurrences were lost.
+2. **Reopening an incident.** Code0 helped me trace why an open incident still showed the old SLA result. I checked the updated flow by resolving, reopening, and acknowledging again. The reopened incident now starts a fresh SLA countdown and gets a new response time.
+3. **Editing an incident title or service.** Code0 helped me find where the alert grouping key was made. I verified that editing the title updates that key, and that an alert with the new title joins the edited incident.
+4. **Names in the timeline.** Code0 helped me find places where an operator name had been fixed in the UI. I added the **Acting as** field and checked that notes and status changes show the selected name.
+5. **Mobile layout.** Code0 helped me review the incident status tabs and their CSS. I checked the page at a narrow phone width and confirmed that it no longer makes the whole page scroll sideways.
 
----
+## Current limits
 
-## Known Limitations & Future Improvements
-
-- **No authentication / RBAC yet:** Operator names (`reporter`, `assignee`, `actor`) are entered directly to keep the focus on incident workflows. Adding JWT auth and team roles is the next planned step.
-- **Manual refresh instead of real-time push:** Dashboard uses an explicit Refresh button and refreshes automatically after in-app actions; WebSockets/SSE would add live multi-user updates.
-- **Simulated webhook & notifications:** Outbound Slack/email/Telegram escalation dispatch is not yet wired up.
-- **Single workspace:** Designed for one team/environment set rather than multi-tenant organizations.
+- This is a single-team demo. There is no sign-in or role-based access yet; **Acting as** is just a name field.
+- The dashboard refreshes after actions in this browser or when you press **Refresh**. It does not push updates live from another browser.
+- The app does not send Slack or email notifications.
+- Alerts with the same service and title in different environments can currently be grouped together. For monitoring tools, use distinct alert keys for each environment.

@@ -13,6 +13,7 @@ describe("OpsBeacon API Integration Tests", () => {
     process.env.NODE_ENV = "test";
     delete process.env.WEBHOOK_SECRET;
     await mongoose.connect(TEST_MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+    await Incident.syncIndexes();
   });
 
   beforeEach(async () => {
@@ -139,7 +140,15 @@ describe("OpsBeacon API Integration Tests", () => {
     assert.equal(afterResolveRes.body.deduplicated, false);
     assert.notEqual(afterResolveRes.body.data._id, id);
 
-    // Reopen resolved incident
+    // Reopening while the newer active incident shares the same fingerprint -> 409
+    const blockedReopen = await request(app)
+      .patch(`/api/incidents/${id}/status`)
+      .send({ status: "open", actor: "Ayush", note: "Lag resurfaced." });
+    assert.equal(blockedReopen.status, 409);
+    assert.equal(blockedReopen.body.error.code, "DUPLICATE_FINGERPRINT");
+
+    // Once the newer duplicate incident is removed, reopening succeeds
+    await request(app).delete(`/api/incidents/${afterResolveRes.body.data._id}`);
     const reopenRes = await request(app)
       .patch(`/api/incidents/${id}/status`)
       .send({ status: "open", actor: "Ayush", note: "Lag resurfaced." });
@@ -190,5 +199,155 @@ describe("OpsBeacon API Integration Tests", () => {
 
     const verifyGone = await request(app).get(`/api/incidents/${id}`);
     assert.equal(verifyGone.status, 404);
+  });
+
+  it("deduplicates 20 concurrent identical alerts into one active incident", async () => {
+    const payload = {
+      title: "Concurrent 5xx storm",
+      description: "Burst of 20 identical alerts arriving simultaneously.",
+      service: "payments-svc",
+      severity: "high",
+      reporter: "prometheus",
+    };
+
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        request(app).post("/api/alerts/webhook").send(payload)
+      )
+    );
+
+    const createdCount = responses.filter((r) => r.status === 201).length;
+    const dedupCount = responses.filter((r) => r.status === 200).length;
+    assert.equal(createdCount, 1);
+    assert.equal(dedupCount, 19);
+
+    const docs = await Incident.find({ service: "payments-svc" });
+    assert.equal(docs.length, 1);
+    assert.equal(docs[0].occurrenceCount, 20);
+  });
+
+  it("never loses occurrence counts across 20 concurrent duplicates on an existing incident", async () => {
+    const seedRes = await request(app).post("/api/alerts/webhook").send({
+      title: "Burst latency alert",
+      description: "Initial alert before duplicate burst.",
+      service: "auth-api",
+      severity: "medium",
+      reporter: "datadog",
+    });
+    assert.equal(seedRes.status, 201);
+
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        request(app).post("/api/alerts/webhook").send({
+          title: "Burst latency alert",
+          description: "Concurrent duplicate alert.",
+          service: "auth-api",
+          severity: "medium",
+          reporter: "datadog",
+        })
+      )
+    );
+
+    assert.ok(responses.every((r) => r.status === 200 && r.body.deduplicated));
+
+    const updated = await Incident.findById(seedRes.body.data._id);
+    assert.equal(updated.occurrenceCount, 21);
+  });
+
+  it("resets SLA and acknowledgement fields on reopen and recomputes MTTA on second ack", async () => {
+    const created = await request(app).post("/api/incidents").send({
+      title: "Worker queue stalled",
+      description: "Jobs stopped draining from queue.",
+      service: "notifications-worker",
+      severity: "high",
+    });
+    const id = created.body.data._id;
+
+    // Backdate createdAt so first MTTA is noticeably > 0
+    await Incident.findByIdAndUpdate(id, {
+      $set: {
+        createdAt: new Date(Date.now() - 10 * 60000),
+        slaDueAt: new Date(Date.now() + 20 * 60000),
+      },
+    });
+
+    const firstAck = await request(app)
+      .patch(`/api/incidents/${id}/status`)
+      .send({ status: "acknowledged", actor: "Priya" });
+    assert.equal(firstAck.status, 200);
+    assert.ok(firstAck.body.data.mttaMinutes >= 9);
+
+    const resolved = await request(app)
+      .patch(`/api/incidents/${id}/status`)
+      .send({
+        status: "resolved",
+        actor: "Priya",
+        rootCause: "Stuck worker lock after restart.",
+        resolutionSummary: "Cleared stale lock and restarted worker.",
+      });
+    assert.equal(resolved.status, 200);
+
+    const reopened = await request(app)
+      .patch(`/api/incidents/${id}/status`)
+      .send({ status: "open", actor: "Rohan", note: "Queue stalled again." });
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.body.data.status, "open");
+    assert.equal(reopened.body.data.acknowledgedAt, null);
+    assert.equal(reopened.body.data.mttaMinutes, null);
+    assert.equal(reopened.body.data.resolvedAt, null);
+    assert.equal(reopened.body.data.mttrMinutes, null);
+    assert.equal(reopened.body.data.slaBreached, false);
+
+    // Second acknowledgment should compute a fresh MTTA near 0 (not reuse ~10 min)
+    const secondAck = await request(app)
+      .patch(`/api/incidents/${id}/status`)
+      .send({ status: "acknowledged", actor: "Rohan" });
+    assert.equal(secondAck.status, 200);
+    assert.ok(secondAck.body.data.mttaMinutes < 1);
+    assert.ok(
+      secondAck.body.data.timeline.some(
+        (e) => e.type === "status_changed" && e.actor === "Rohan"
+      )
+    );
+  });
+
+  it("recomputes fingerprint on title/service edit and returns 409 on conflict", async () => {
+    const first = await request(app).post("/api/incidents").send({
+      title: "Cache miss spike",
+      description: "Miss ratio climbed above 40%.",
+      service: "auth-api",
+      severity: "medium",
+    });
+    const second = await request(app).post("/api/incidents").send({
+      title: "CPU spike on auth",
+      description: "CPU crossed 85%.",
+      service: "auth-api",
+      severity: "high",
+    });
+
+    // Editing title updates fingerprint so future alerts match the new title
+    const renamed = await request(app)
+      .patch(`/api/incidents/${first.body.data._id}`)
+      .send({ title: "Redis cache miss spike", actor: "Neha" });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.body.data.fingerprint, "auth-api::redis cache miss spike");
+
+    // Subsequent webhook with the new title groups into the renamed incident
+    const grouped = await request(app).post("/api/alerts/webhook").send({
+      title: "Redis cache miss spike",
+      description: "Still elevated.",
+      service: "auth-api",
+      severity: "medium",
+    });
+    assert.equal(grouped.status, 200);
+    assert.equal(grouped.body.deduplicated, true);
+    assert.equal(grouped.body.data._id, first.body.data._id);
+
+    // Renaming second incident to collide with first returns 409 Conflict
+    const conflict = await request(app)
+      .patch(`/api/incidents/${second.body.data._id}`)
+      .send({ title: "Redis cache miss spike", actor: "Neha" });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.body.error.code, "DUPLICATE_FINGERPRINT");
   });
 });
